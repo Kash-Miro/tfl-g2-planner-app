@@ -1,8 +1,16 @@
 import { EvenAppBridge, RebuildPageContainer, TextContainerProperty } from '@evenrealities/even_hub_sdk'
-import { TflService, severityLabel } from '../tfl'
+import { TflService, severityLabel, LINE_SHORT, isGoodService } from '../tfl'
 import { Storage } from '../storage'
 
-// ─── Favourites screen ────────────────────────────────────────────────────────
+// ─── Favourites: TfL Service Update layout + disruptions only ─────────────────
+
+const DIV = '─'.repeat(26)
+
+function shortLineName(s: { id: string; name: string }): string {
+  const short = LINE_SHORT[s.id]
+  if (short) return short.length > 11 ? short.slice(0, 10) : short
+  return s.name.length > 11 ? s.name.slice(0, 10) : s.name
+}
 
 export async function renderFavourites(
   bridge: EvenAppBridge,
@@ -13,33 +21,62 @@ export async function renderFavourites(
 
   try {
     const settings = storage.getSettings()
-    const now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-
-    const lineStatuses = settings.watchedLines.length > 0
-      ? await tfl.getStatusForLines(settings.watchedLines)
-      : []
-
-    const lineRows = lineStatuses.map(s => {
-      const name = s.name.length > 12 ? s.name.slice(0, 12) : s.name
-      return `${name.padEnd(13)}${severityLabel(s.statusSeverity)}`
+    const clock = new Date()
+    const timeStr = clock.toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    const dateStr = clock.toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
     })
 
+    const lineStatuses =
+      settings.watchedLines.length > 0
+        ? await tfl.getStatusForLines(settings.watchedLines)
+        : []
+
+    let linesBlock: string
+    if (!settings.watchedLines.length) {
+      linesBlock = 'No watched lines yet.\nAdd some in Settings.'
+    } else {
+      const disrupted = lineStatuses.filter(s => !isGoodService(s))
+      if (disrupted.length === 0) {
+        linesBlock = 'All clear — your watched lines\nare running normally.'
+      } else {
+        linesBlock = disrupted
+          .map(s => {
+            const name = shortLineName(s)
+            return `${name.padEnd(12)} ${severityLabel(s.statusSeverity)}`
+          })
+          .join('\n')
+      }
+    }
+
     const favStations = settings.favouriteStations.slice(0, 5)
+    const stationsBlock =
+      favStations.length > 0
+        ? favStations.map(s => `• ${s}`).join('\n')
+        : 'No favourites — add in Settings'
 
     content =
-      `My Lines & Stations  ${now}\n` +
-      '─'.repeat(26) + '\n' +
-      (lineRows.length ? lineRows.join('\n') : 'No watched lines set') + '\n' +
-      '─'.repeat(26) + '\n' +
-      'Fav Stations:\n' +
-      favStations.map(s => `* ${s}`).join('\n') + '\n' +
-      '─'.repeat(26) + '\n' +
-      'Press:Route  DblPress:Home'
+      `TfL Service Update\n` +
+      `${timeStr}  ${dateStr}\n` +
+      `${DIV}\n` +
+      `MY LINES\n` +
+      `${linesBlock}\n` +
+      `${DIV}\n` +
+      `STATIONS\n` +
+      `${stationsBlock}\n` +
+      `${DIV}\n` +
+      `Press:Route  DblPress:Menu`
   } catch {
     content =
-      'My Lines\n\n' +
-      'Failed to load.\n\n' +
-      'DblPress:Home'
+      `TfL Service Update\n\n` +
+      `Could not load.\n` +
+      `Check connection.\n\n` +
+      `DblPress:Menu`
   }
 
   const container = new TextContainerProperty({

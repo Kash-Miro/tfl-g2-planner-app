@@ -28,7 +28,8 @@ function truncateBody(text: string): string {
 
 export async function renderDelayDetail(
   bridge: EvenAppBridge,
-  line: LineStatus
+  line: LineStatus,
+  footer: string = 'Press:Back  DblPress:Menu'
 ): Promise<void> {
   const short = LINE_SHORT[line.id] ?? line.name.slice(0, 10)
   const summary = line.statusDescription?.trim() || severityLabel(line.statusSeverity)
@@ -49,7 +50,7 @@ export async function renderDelayDetail(
     '─'.repeat(28) + '\n' +
     detail + '\n' +
     '─'.repeat(28) + '\n' +
-    'Press:Home  DblPress:Favs'
+    footer
 
   const container = new TextContainerProperty({
     xPosition: 0,

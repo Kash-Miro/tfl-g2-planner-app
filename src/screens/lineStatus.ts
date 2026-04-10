@@ -1,37 +1,39 @@
 import {
-  CreateStartUpPageContainer,
   EvenAppBridge,
   ListContainerProperty,
   ListItemContainerProperty,
   RebuildPageContainer,
   TextContainerProperty,
 } from '@evenrealities/even_hub_sdk'
-import { LineStatus, TflService, severityLabel, LINE_SHORT } from '../tfl'
+import {
+  LineStatus,
+  TflService,
+  isGoodService,
+  severityLabel,
+  LINE_SHORT,
+} from '../tfl'
 import { Storage } from '../storage'
 
-// ─── Home screen: scrollable line list + delay detail on select ───────────────
+// ─── Full network status: all Tube / Elizabeth / DLR / Overground lines ──────
 
-const HOME_LIST_MAX = 64
-const FAV_ROW = '★ Favourites'
+const LIST_MAX = 64
 
-let booted = false
-
-function truncateRow(s: string): string {
-  return s.length > HOME_LIST_MAX ? s.slice(0, HOME_LIST_MAX - 1) + '…' : s
+function trunc(s: string): string {
+  return s.length > LIST_MAX ? s.slice(0, LIST_MAX - 1) + '…' : s
 }
 
-export type HomeRenderResult = {
+export type LineStatusScreenResult = {
   isError: boolean
   windowStart: number
   orderedLines: LineStatus[]
 }
 
-export async function renderHome(
+export async function renderLineStatusScreen(
   bridge: EvenAppBridge,
   tfl: TflService,
   storage: Storage,
   selectedIdx: number
-): Promise<HomeRenderResult> {
+): Promise<LineStatusScreenResult> {
   try {
     const statuses = await tfl.getLineStatuses()
     const settings = storage.getSettings()
@@ -50,18 +52,16 @@ export async function renderHome(
     const rest = statuses.filter(s => !settings.watchedLines.includes(s.id))
     const ordered: LineStatus[] = [...watched, ...rest]
 
-    const listLabels: string[] = [FAV_ROW]
+    const listLabels: string[] = []
     for (const s of ordered) {
       const name = LINE_SHORT[s.id] ?? s.name.slice(0, 8)
       const label = severityLabel(s.statusSeverity)
-      const hasDetail = s.statusSeverity < 10 || !!(s.reason && s.reason.length > 0)
-      const mark = hasDetail ? '*' : ' '
+      const mark = isGoodService(s) ? ' ' : '*'
       const row = `${mark}${name.padEnd(9, ' ')}${label}`
-      listLabels.push(truncateRow(row))
+      listLabels.push(trunc(row))
     }
 
-    const headerHeight = 56
-
+    const headerHeight = 64
     const header = new TextContainerProperty({
       xPosition: 0,
       yPosition: 0,
@@ -71,8 +71,10 @@ export async function renderHome(
       borderColor: 8,
       paddingLength: 6,
       containerID: 1,
-      containerName: 'home-hdr',
-      content: `TfL Line Status\n${dateStr} ${timeStr}`,
+      containerName: 'lines-hdr',
+      content:
+        `TfL Service Update\n${timeStr}  ${dateStr}\n` +
+        `● Line detail  Dbl:Menu  Set`,
       isEventCapture: 0,
     })
 
@@ -92,7 +94,7 @@ export async function renderHome(
       borderColor: 5,
       paddingLength: 4,
       containerID: 2,
-      containerName: 'home-list',
+      containerName: 'lines-list',
       itemContainer: new ListItemContainerProperty({
         itemCount: windowItems.length,
         itemName: windowItems,
@@ -100,26 +102,21 @@ export async function renderHome(
       isEventCapture: 1,
     })
 
-    const body = {
-      containerTotalNum: 2,
-      textObject: [header],
-      listObject: [list],
-    }
-
-    if (!booted) {
-      await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(body))
-      booted = true
-    } else {
-      await bridge.rebuildPageContainer(new RebuildPageContainer(body))
-    }
+    await bridge.rebuildPageContainer(
+      new RebuildPageContainer({
+        containerTotalNum: 2,
+        textObject: [header],
+        listObject: [list],
+      })
+    )
 
     return { isError: false, windowStart, orderedLines: ordered }
   } catch {
-    const statusText =
-      'TfL Status\n\n' +
+    const content =
+      'Line status\n\n' +
       'Could not load.\n' +
-      'Check your internet\nconnection.\n\n' +
-      'Press:Favs  DblPress:Settings'
+      'Check connection.\n\n' +
+      'Press:Retry  DblPress:Menu'
 
     const container = new TextContainerProperty({
       xPosition: 0,
@@ -130,27 +127,18 @@ export async function renderHome(
       borderColor: 5,
       paddingLength: 6,
       containerID: 1,
-      containerName: 'home',
-      content: statusText,
+      containerName: 'lines-err',
+      content,
       isEventCapture: 1,
     })
 
-    const body = {
-      containerTotalNum: 1,
-      textObject: [container],
-    }
-
-    if (!booted) {
-      await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(body))
-      booted = true
-    } else {
-      await bridge.rebuildPageContainer(new RebuildPageContainer(body))
-    }
+    await bridge.rebuildPageContainer(
+      new RebuildPageContainer({
+        containerTotalNum: 1,
+        textObject: [container],
+      })
+    )
 
     return { isError: true, windowStart: 0, orderedLines: [] }
   }
-}
-
-export function resetBootFlag() {
-  booted = false
 }

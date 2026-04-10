@@ -68,6 +68,11 @@ export function severityLabel(s: number): string {
   return 'X Closed'
 }
 
+/** TfL uses 10 = good service on line status severity. */
+export function isGoodService(s: LineStatus): boolean {
+  return s.statusSeverity >= 10
+}
+
 // ─── API calls ────────────────────────────────────────────────────────────────
 
 export class TflService {

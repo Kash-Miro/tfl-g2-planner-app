@@ -5,7 +5,9 @@ import {
 } from '@evenrealities/even_hub_sdk'
 import { LineStatus, TflService } from './tfl'
 import { Storage } from './storage'
-import { renderHome } from './screens/home'
+import { renderMenu } from './screens/menu'
+import { renderLineStatusScreen } from './screens/lineStatus'
+import { renderExitConfirm } from './screens/exitConfirm'
 import { renderDelayDetail } from './screens/delayDetail'
 import { renderFavourites } from './screens/favourites'
 import { applySettingsListSelection, renderSettings } from './screens/settings'
@@ -23,7 +25,9 @@ import {
 } from './evenInput'
 
 type Screen =
-  | 'home'
+  | 'menu'
+  | 'lineStatus'
+  | 'exitConfirm'
   | 'delayDetail'
   | 'favourites'
   | 'settings'
@@ -92,7 +96,6 @@ function extractListPayload(event: EvenHubEvent): unknown {
   if (jd && typeof jd === 'object') {
     const o = jd as Record<string, unknown>
     if (o.listEvent) return o.listEvent
-    // Text taps also carry containerID; require list selection fields so we do not swallow text as “list”.
     const hasListIndex =
       'CurrentSelect_ItemIndex' in o ||
       'currentSelectItemIndex' in o ||
@@ -114,11 +117,25 @@ async function init() {
   await storage.load()
   const tfl = new TflService()
 
-  let screen: Screen = 'home'
-  let homeSel = 0
-  let homeIsError = false
-  let homeOrderedLines: LineStatus[] = []
-  let lastHomeWindow = 0
+  let screen: Screen = 'menu'
+  let menuSel = 0
+  let lastMenuWindow = 0
+
+  let lineStatusSel = 0
+  let lastLineStatusWindow = 0
+  let lineStatusOrderedLines: LineStatus[] = []
+  let lineStatusIsError = false
+
+  let exitConfirmSel = 0
+  let lastExitWindow = 0
+
+  /** Delay detail: navigation depends on where we opened from */
+  let delayDetailOnSingle: () => Promise<void> = async () => {
+    await enterMenu()
+  }
+  let delayDetailOnDouble: () => Promise<void> = async () => {
+    await enterMenu()
+  }
 
   let settingsSel = 0
   let routeFromSel = 0
@@ -132,58 +149,78 @@ async function init() {
 
   let refreshTimer: ReturnType<typeof setInterval> | null = null
 
-  function clearHomeRefresh() {
+  function clearRefresh() {
     if (refreshTimer) {
       clearInterval(refreshTimer)
       refreshTimer = null
     }
   }
 
-  async function applyHomeRender() {
-    const r = await renderHome(bridge, tfl, storage, homeSel)
-    homeIsError = r.isError
-    lastHomeWindow = r.windowStart
-    homeOrderedLines = r.orderedLines
+  async function enterMenu() {
+    clearRefresh()
+    screen = 'menu'
+    lastMenuWindow = (await renderMenu(bridge, menuSel)).windowStart
   }
 
-  function scheduleHomeRefresh() {
-    clearHomeRefresh()
+  async function applyLineStatusRender() {
+    const r = await renderLineStatusScreen(bridge, tfl, storage, lineStatusSel)
+    lineStatusIsError = r.isError
+    lastLineStatusWindow = r.windowStart
+    lineStatusOrderedLines = r.orderedLines
+  }
+
+  function scheduleLineStatusRefresh() {
+    clearRefresh()
     const mins = storage.getSettings().refreshMinutes
     refreshTimer = setInterval(() => {
-      if (screen !== 'home') return
+      if (screen !== 'lineStatus' || lineStatusIsError) return
       void (async () => {
-        await applyHomeRender()
+        await applyLineStatusRender()
       })()
     }, Math.max(1, mins) * 60 * 1000)
   }
 
-  async function enterHome() {
-    screen = 'home'
-    await applyHomeRender()
-    scheduleHomeRefresh()
+  async function enterLineStatus() {
+    clearRefresh()
+    screen = 'lineStatus'
+    await applyLineStatusRender()
+    if (!lineStatusIsError) scheduleLineStatusRefresh()
   }
 
-  async function enterDelayDetail(line: LineStatus) {
-    clearHomeRefresh()
+  async function enterExitConfirm() {
+    clearRefresh()
+    screen = 'exitConfirm'
+    exitConfirmSel = 0
+    lastExitWindow = (await renderExitConfirm(bridge, exitConfirmSel)).windowStart
+  }
+
+  async function enterDelayDetailFromLineStatus(line: LineStatus) {
+    clearRefresh()
     screen = 'delayDetail'
-    await renderDelayDetail(bridge, line)
+    delayDetailOnSingle = async () => {
+      await enterLineStatus()
+    }
+    delayDetailOnDouble = async () => {
+      await enterMenu()
+    }
+    await renderDelayDetail(bridge, line, 'Press:All lines  DblPress:Menu')
   }
 
   async function enterFavourites() {
-    clearHomeRefresh()
+    clearRefresh()
     screen = 'favourites'
     await renderFavourites(bridge, tfl, storage)
   }
 
   async function enterSettings() {
-    clearHomeRefresh()
+    clearRefresh()
     screen = 'settings'
     settingsSel = 0
     lastSettingsWindow = (await renderSettings(bridge, storage, settingsSel)).windowStart
   }
 
   async function enterRouteFrom() {
-    clearHomeRefresh()
+    clearRefresh()
     screen = 'routeFrom'
     routeFromSel = 0
     fromStation = ''
@@ -214,23 +251,22 @@ async function init() {
         if (textRaw != null && typeof textRaw === 'object') {
           const id = textContainerId(textRaw)
 
-          if (screen === 'home' && homeIsError && (id === 1 || id === undefined)) {
-            if (textIsDoubleClick(textRaw)) await enterSettings()
-            else if (textIsClick(textRaw)) await enterFavourites()
+          if (screen === 'lineStatus' && lineStatusIsError && (id === 1 || id === undefined)) {
+            if (textIsDoubleClick(textRaw)) await enterMenu()
+            else if (textIsClick(textRaw)) await enterLineStatus()
             return
           }
 
-          // Only one interactive region on this screen — accept any parsed text tap
           if (screen === 'delayDetail') {
             const g = classifyTextGesture(textRaw, {
               treatForegroundEnterAsSingle: true,
             })
             if (g === 'double') {
-              await enterFavourites()
+              await delayDetailOnDouble()
               return
             }
             if (g === 'single') {
-              await enterHome()
+              await delayDetailOnSingle()
               return
             }
           }
@@ -239,7 +275,7 @@ async function init() {
             const g = classifyTextGesture(textRaw, {
               treatForegroundEnterAsSingle: true,
             })
-            if (g === 'double') await enterHome()
+            if (g === 'double') await enterMenu()
             else if (g === 'single') await enterRouteFrom()
             return
           }
@@ -252,7 +288,7 @@ async function init() {
               routeMode = routeMode === 'quickest' ? 'fewest' : 'quickest'
               await enterRouteResults()
             } else if (g === 'single') {
-              await enterFavourites()
+              await enterMenu()
             }
             return
           }
@@ -263,11 +299,11 @@ async function init() {
           if (sysRaw != null && typeof sysRaw === 'object') {
             const g = classifySysTap(sysRaw)
             if (g === 'double') {
-              await enterFavourites()
+              await delayDetailOnDouble()
               return
             }
             if (g === 'single') {
-              await enterHome()
+              await delayDetailOnSingle()
               return
             }
           }
@@ -280,7 +316,43 @@ async function init() {
 
           const local = listSelectedIndex(listRaw)
 
-          if (screen === 'home' && !homeIsError) {
+          if (screen === 'menu') {
+            const gesture = classifyListGesture(listRaw, {
+              treatForegroundEnterAsConfirm: true,
+            })
+            if (gesture === 'double') {
+              await enterExitConfirm()
+              return
+            }
+            if (gesture !== 'confirm') return
+            const globalIdx = lastMenuWindow + local
+            menuSel = globalIdx
+            if (globalIdx === 0) await enterFavourites()
+            else if (globalIdx === 1) await enterLineStatus()
+            else if (globalIdx === 2) await enterRouteFrom()
+            return
+          }
+
+          if (screen === 'exitConfirm') {
+            const gesture = classifyListGesture(listRaw, {
+              treatForegroundEnterAsConfirm: true,
+            })
+            if (gesture === 'double') {
+              await enterMenu()
+              return
+            }
+            if (gesture !== 'confirm') return
+            const globalIdx = lastExitWindow + local
+            exitConfirmSel = globalIdx
+            if (globalIdx === 0) {
+              await bridge.shutDownPageContainer(0)
+              return
+            }
+            if (globalIdx === 1) await enterMenu()
+            return
+          }
+
+          if (screen === 'lineStatus' && !lineStatusIsError) {
             const gesture = classifyListGesture(listRaw, {
               treatForegroundEnterAsConfirm: true,
             })
@@ -289,15 +361,10 @@ async function init() {
               return
             }
             if (gesture !== 'confirm') return
-            const globalIdx = lastHomeWindow + local
-            homeSel = globalIdx
-            if (globalIdx === 0) {
-              await enterFavourites()
-              return
-            }
-            const lineIdx = globalIdx - 1
-            if (lineIdx >= 0 && lineIdx < homeOrderedLines.length) {
-              await enterDelayDetail(homeOrderedLines[lineIdx])
+            const globalIdx = lastLineStatusWindow + local
+            lineStatusSel = globalIdx
+            if (globalIdx >= 0 && globalIdx < lineStatusOrderedLines.length) {
+              await enterDelayDetailFromLineStatus(lineStatusOrderedLines[globalIdx])
             }
             return
           }
@@ -306,7 +373,7 @@ async function init() {
 
           if (screen === 'settings') {
             if (gesture === 'double') {
-              await enterHome()
+              await enterMenu()
               return
             }
             if (gesture !== 'confirm') return
@@ -321,7 +388,7 @@ async function init() {
 
           if (screen === 'routeFrom') {
             if (gesture === 'double') {
-              await enterFavourites()
+              await enterMenu()
               return
             }
             if (gesture !== 'confirm') return
@@ -358,8 +425,8 @@ async function init() {
     })()
   })
 
-  await enterHome()
-  console.log('TfL G2 ready — Home shows line status.')
+  await enterMenu()
+  console.log('TfL G2 ready — main menu.')
 }
 
 init().catch(e => console.log('ERROR: ' + e.message))
