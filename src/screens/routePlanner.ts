@@ -6,6 +6,7 @@ import {
   TextContainerProperty,
 } from '@evenrealities/even_hub_sdk'
 import { Storage } from '../storage'
+import type { TflService } from '../tfl'
 
 // ─── Plan Route: hub-style header (24 / 22 px) + form list (From / To rows) ──
 //
@@ -47,9 +48,10 @@ function formRowLabel(
 function getRoutePlannerPickStations(
   storage: Storage,
   phase: RoutePlannerPhase,
-  fromStation: string
+  fromStation: string,
+  stationPool: string[]
 ): string[] {
-  const all = storage.getAllStations()
+  const all = storage.getAllStations(stationPool)
   if (phase === 'pickTo') return all.filter(s => s !== fromStation)
   return all
 }
@@ -57,11 +59,14 @@ function getRoutePlannerPickStations(
 export async function renderRoutePlanner(
   bridge: EvenAppBridge,
   storage: Storage,
+  tfl: TflService,
   phase: RoutePlannerPhase,
   fromStation: string,
   toStation: string,
   selectedIdx: number
 ): Promise<{ windowStart: number }> {
+  const stationPool = await tfl.getAllPickerStations()
+
   const titleText = new TextContainerProperty({
     xPosition: 0,
     yPosition: 0,
@@ -77,7 +82,7 @@ export async function renderRoutePlanner(
   })
 
   if (phase === 'form') {
-    const allStations = storage.getAllStations()
+    const allStations = storage.getAllStations(stationPool)
     const nFrom = allStations.length
     const nTo = fromStation
       ? allStations.filter(s => s !== fromStation).length
@@ -160,7 +165,12 @@ export async function renderRoutePlanner(
     isEventCapture: 0,
   })
 
-  const stations = getRoutePlannerPickStations(storage, phase, fromStation)
+  const stations = getRoutePlannerPickStations(
+    storage,
+    phase,
+    fromStation,
+    stationPool
+  )
   const favs = storage.getFavouriteStations()
   const listItems = stations.map(s => {
     const isFav = favs.includes(s)

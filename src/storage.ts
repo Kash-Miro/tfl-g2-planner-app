@@ -9,7 +9,10 @@ export interface AppSettings {
   watchedLines: string[]
   /** How often (minutes) to auto-refresh status */
   refreshMinutes: number
-  /** Show disruption reasons (longer text) */
+  /**
+   * When true, Line Status → line detail shows TfL’s long `reason` text.
+   * When false, only the short status line (e.g. “Minor Delays”) is shown.
+   */
   showReasons: boolean
 }
 
@@ -50,6 +53,9 @@ const STORAGE_KEY = 'tfl_settings'
 /** Watched lines shown on Favourites “My Lines” (cap matches Favourites screen). */
 export const MAX_WATCHED_LINES = 5
 
+/** Favourite stations (route picker ★ + Favourites screen). */
+export const MAX_FAVOURITE_STATIONS = 5
+
 const DEFAULT_SETTINGS: AppSettings = {
   favouriteStations: ['King\'s Cross St. Pancras', 'Waterloo', 'Liverpool Street'],
   watchedLines: ['central', 'jubilee', 'victoria'],
@@ -76,6 +82,13 @@ export class Storage {
       this.settings.watchedLines = this.settings.watchedLines.slice(0, MAX_WATCHED_LINES)
       await this.save()
     }
+    if (this.settings.favouriteStations.length > MAX_FAVOURITE_STATIONS) {
+      this.settings.favouriteStations = this.settings.favouriteStations.slice(
+        0,
+        MAX_FAVOURITE_STATIONS
+      )
+      await this.save()
+    }
   }
 
   private async save() {
@@ -90,10 +103,13 @@ export class Storage {
     return this.settings.favouriteStations
   }
 
-  /** All stations available for route picking (favourites first, then rest) */
-  getAllStations(): string[] {
+  /**
+   * Stations for route / pickers: favourites first (any name), then the rest of `fullPool`.
+   * Defaults to KNOWN_STATIONS when offline or before TfL list loads.
+   */
+  getAllStations(fullPool: string[] = KNOWN_STATIONS): string[] {
     const favSet = new Set(this.settings.favouriteStations)
-    const rest = KNOWN_STATIONS.filter(s => !favSet.has(s))
+    const rest = fullPool.filter(s => !favSet.has(s))
     return [...this.settings.favouriteStations, ...rest]
   }
 
@@ -101,7 +117,9 @@ export class Storage {
     const idx = this.settings.favouriteStations.indexOf(name)
     if (idx >= 0) {
       this.settings.favouriteStations.splice(idx, 1)
-    } else {
+    } else if (
+      this.settings.favouriteStations.length < MAX_FAVOURITE_STATIONS
+    ) {
       this.settings.favouriteStations.push(name)
     }
     await this.save()

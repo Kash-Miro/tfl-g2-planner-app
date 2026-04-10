@@ -10,7 +10,13 @@ import { renderMenu } from './screens/menu'
 import { renderExitConfirm } from './screens/exitConfirm'
 import { renderDelayDetail } from './screens/delayDetail'
 import { renderFavourites } from './screens/favourites'
-import { applySettingsListSelection, renderSettings } from './screens/settings'
+import {
+  applySettingsListSelection,
+  renderSettings,
+  renderSettingsFavouritePick,
+  settingsFavouriteOpenRowIndex,
+  type SettingsPhase,
+} from './screens/settings'
 import { renderRoutePlanner, type RoutePlannerPhase } from './screens/routePlanner'
 import { renderRouteResults } from './screens/routeResults'
 import {
@@ -133,6 +139,8 @@ async function init() {
   let lastHomeWindow = 0
 
   let settingsSel = 0
+  let settingsPhase: SettingsPhase = 'main'
+  let settingsFavPickSel = 0
   let routePlannerPhase: RoutePlannerPhase = 'form'
   /** Highlighted row on Plan Route form list (0 = From, 1 = To). */
   let routeFormSel = 0
@@ -195,7 +203,7 @@ async function init() {
   async function enterDelayDetail(line: LineStatus) {
     clearHomeRefresh()
     screen = 'delayDetail'
-    await renderDelayDetail(bridge, line)
+    await renderDelayDetail(bridge, line, storage.getSettings().showReasons)
   }
 
   async function enterFavourites() {
@@ -207,6 +215,7 @@ async function init() {
   async function enterSettings() {
     clearHomeRefresh()
     screen = 'settings'
+    settingsPhase = 'main'
     settingsSel = 0
     lastSettingsWindow = (await renderSettings(bridge, storage, settingsSel)).windowStart
   }
@@ -222,7 +231,15 @@ async function init() {
     toStation = ''
     routeMode = 'quickest'
     lastRouteWindow = (
-      await renderRoutePlanner(bridge, storage, 'form', '', '', routeFormSel)
+      await renderRoutePlanner(
+        bridge,
+        storage,
+        tfl,
+        'form',
+        '',
+        '',
+        routeFormSel
+      )
     ).windowStart
   }
 
@@ -240,6 +257,7 @@ async function init() {
       await renderRoutePlanner(
         bridge,
         storage,
+        tfl,
         'form',
         fromStation,
         toStation,
@@ -360,6 +378,25 @@ async function init() {
           }
         }
 
+        if (screen === 'settings') {
+          const sysRaw = extractSysPayload(event)
+          if (sysRaw != null && typeof sysRaw === 'object') {
+            const g = classifySysTap(sysRaw)
+            if (g === 'double') {
+              if (settingsPhase === 'pickFavourite') {
+                settingsPhase = 'main'
+                settingsSel = settingsFavouriteOpenRowIndex()
+                lastSettingsWindow = (
+                  await renderSettings(bridge, storage, settingsSel)
+                ).windowStart
+              } else {
+                await enterMenu()
+              }
+              return
+            }
+          }
+        }
+
         const listRaw = extractListPayload(event)
         if (listRaw != null && typeof listRaw === 'object') {
           const cid = listRowContainerId(listRaw)
@@ -435,15 +472,112 @@ async function init() {
             return
           }
 
-          const gesture = classifyListGesture(listRaw)
-
-          if (screen === 'settings') {
-            if (gesture === 'double') {
+          if (screen === 'settings' && settingsPhase === 'pickFavourite') {
+            const stations = await tfl.getAllPickerStations()
+            const windowSize = 20
+            const pickG = classifyListGesture(listRaw, {
+              treatForegroundEnterAsConfirm: true,
+            })
+            if (pickG === 'longpress') {
               await enterMenu()
               return
             }
-            if (gesture !== 'confirm') return
+            if (pickG === 'double') {
+              settingsPhase = 'main'
+              settingsSel = settingsFavouriteOpenRowIndex()
+              lastSettingsWindow = (
+                await renderSettings(bridge, storage, settingsSel)
+              ).windowStart
+              return
+            }
+            if (listEventIsScroll(listRaw)) {
+              let globalSel = lastSettingsWindow + local
+              const visibleRows = Math.min(
+                windowSize,
+                Math.max(0, stations.length - lastSettingsWindow)
+              )
+              const atLastVisible = visibleRows > 0 && local >= visibleRows - 1
+              if (
+                listEventIsScrollBottom(listRaw) &&
+                atLastVisible &&
+                lastSettingsWindow + visibleRows < stations.length
+              ) {
+                globalSel = Math.min(
+                  lastSettingsWindow + local + 1,
+                  stations.length - 1
+                )
+              } else if (
+                listEventIsScrollTop(listRaw) &&
+                local <= 0 &&
+                lastSettingsWindow > 0
+              ) {
+                globalSel = Math.max(lastSettingsWindow + local - 1, 0)
+              }
+              lastSettingsWindow = (
+                await renderSettingsFavouritePick(
+                  bridge,
+                  storage,
+                  tfl,
+                  globalSel
+                )
+              ).windowStart
+              settingsFavPickSel = globalSel
+              return
+            }
+            if (pickG === 'scroll') {
+              const globalSel = Math.min(
+                Math.max(0, lastSettingsWindow + local),
+                Math.max(0, stations.length - 1)
+              )
+              lastSettingsWindow = (
+                await renderSettingsFavouritePick(
+                  bridge,
+                  storage,
+                  tfl,
+                  globalSel
+                )
+              ).windowStart
+              settingsFavPickSel = globalSel
+              return
+            }
+            if (pickG !== 'confirm') return
+            const pickIdx = lastSettingsWindow + local
+            if (pickIdx < 0 || pickIdx >= stations.length) return
+            await storage.toggleFavouriteStation(stations[pickIdx])
+            settingsFavPickSel = pickIdx
+            lastSettingsWindow = (
+              await renderSettingsFavouritePick(
+                bridge,
+                storage,
+                tfl,
+                pickIdx
+              )
+            ).windowStart
+            return
+          }
+
+          if (screen === 'settings' && settingsPhase === 'main') {
+            const settingsGesture = classifyListGesture(listRaw, {
+              treatForegroundEnterAsConfirm: true,
+            })
+            if (settingsGesture === 'longpress') {
+              await enterMenu()
+              return
+            }
+            if (settingsGesture === 'double') {
+              await enterMenu()
+              return
+            }
+            if (settingsGesture !== 'confirm') return
             const globalIdx = lastSettingsWindow + local
+            if (globalIdx === settingsFavouriteOpenRowIndex()) {
+              settingsPhase = 'pickFavourite'
+              settingsFavPickSel = 0
+              lastSettingsWindow = (
+                await renderSettingsFavouritePick(bridge, storage, tfl, 0)
+              ).windowStart
+              return
+            }
             settingsSel = globalIdx
             await applySettingsListSelection(storage, globalIdx)
             lastSettingsWindow = (
@@ -474,6 +608,7 @@ async function init() {
                   await renderRoutePlanner(
                     bridge,
                     storage,
+                    tfl,
                     'pickFrom',
                     fromStation,
                     toStation,
@@ -489,6 +624,7 @@ async function init() {
                     await renderRoutePlanner(
                       bridge,
                       storage,
+                      tfl,
                       'pickFrom',
                       fromStation,
                       toStation,
@@ -501,6 +637,7 @@ async function init() {
                     await renderRoutePlanner(
                       bridge,
                       storage,
+                      tfl,
                       'pickTo',
                       fromStation,
                       toStation,
@@ -513,10 +650,11 @@ async function init() {
               return
             }
 
+            const routePool = await tfl.getAllPickerStations()
             const stationsPick =
               routePlannerPhase === 'pickFrom'
-                ? storage.getAllStations()
-                : storage.getAllStations().filter(s => s !== fromStation)
+                ? storage.getAllStations(routePool)
+                : storage.getAllStations(routePool).filter(s => s !== fromStation)
 
             const windowSize = 20
 
@@ -548,6 +686,7 @@ async function init() {
                 await renderRoutePlanner(
                   bridge,
                   storage,
+                  tfl,
                   routePlannerPhase,
                   fromStation,
                   toStation,
@@ -573,6 +712,7 @@ async function init() {
                 await renderRoutePlanner(
                   bridge,
                   storage,
+                  tfl,
                   routePlannerPhase,
                   fromStation,
                   toStation,
@@ -595,6 +735,7 @@ async function init() {
                 await renderRoutePlanner(
                   bridge,
                   storage,
+                  tfl,
                   'form',
                   fromStation,
                   toStation,

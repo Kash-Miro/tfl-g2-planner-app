@@ -3,6 +3,8 @@
 // Register at https://api-portal.tfl.gov.uk for a free app_key (500 req/day free)
 // Set your key in .env as VITE_TFL_KEY
 
+import { KNOWN_STATIONS } from './storage'
+
 const TFL_BASE = 'https://api.tfl.gov.uk'
 const APP_KEY = import.meta.env.VITE_TFL_KEY ?? ''
 
@@ -68,6 +70,33 @@ function disambiguationFollowUri(data: any): string | undefined {
   return undefined
 }
 
+/** Strip TfL API suffixes so picker labels match planJourney disambiguation. */
+function normalizePickerStationName(raw: string): string {
+  let s = raw.trim()
+  if (!s) return s
+  s = s.replace(/\s+Underground Station\s*$/i, '')
+  s = s.replace(/\s+DLR Station\s*$/i, '')
+  s = s.replace(/\s+Rail Station\s*$/i, '')
+  s = s.replace(/\s+Overground Station\s*$/i, '')
+  s = s.replace(/\s+Elizabeth Line Station\s*$/i, '')
+  s = s.replace(/\s+\(London\)\s*$/i, '')
+  return s.trim()
+}
+
+/** Modes we surface in station pickers (must match journey `mode` param). */
+const PICKER_MODES = new Set([
+  'tube',
+  'dlr',
+  'overground',
+  'elizabeth-line',
+])
+
+/** Parent stop types that represent a named station (not a platform/entrance). */
+const PICKER_STOP_TYPES = new Set([
+  'NaptanMetroStation',
+  'NaptanRailStation',
+])
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface LineStatus {
@@ -126,6 +155,83 @@ export function severityLabel(s: number): string {
 // ─── API calls ────────────────────────────────────────────────────────────────
 
 export class TflService {
+  /**
+   * Bump when picker source changes so we never reuse a short/outdated cached list
+   * in the same JS session (e.g. HMR).
+   */
+  private static readonly pickerCacheRevision = 2
+
+  private pickerStationsCache: string[] | null = null
+  private pickerStationsCacheRevision = -1
+  private pickerStationsInflight: Promise<string[]> | null = null
+
+  /**
+   * All distinct station names on tube, DLR, Overground, and Elizabeth line. One
+   * `StopPoint/Mode/...` request (works on slow devices); falls back to curated
+   * names if TfL is unreachable.
+   */
+  async getAllPickerStations(): Promise<string[]> {
+    if (
+      this.pickerStationsCache != null &&
+      this.pickerStationsCacheRevision === TflService.pickerCacheRevision
+    ) {
+      return this.pickerStationsCache
+    }
+    this.pickerStationsCache = null
+
+    if (!this.pickerStationsInflight) {
+      this.pickerStationsInflight = this.fetchAllPickerStations()
+        .then(list => {
+          this.pickerStationsCache = list
+          this.pickerStationsCacheRevision = TflService.pickerCacheRevision
+          return list
+        })
+        .catch(() =>
+          [...KNOWN_STATIONS].sort((a, b) => a.localeCompare(b, 'en'))
+        )
+        .finally(() => {
+          this.pickerStationsInflight = null
+        })
+    }
+    return this.pickerStationsInflight
+  }
+
+  private async fetchAllPickerStations(): Promise<string[]> {
+    const res = await fetch(
+      apiUrl('/StopPoint/Mode/tube,dlr,overground,elizabeth-line')
+    )
+    if (!res.ok) throw new Error(`TfL stop points ${res.status}`)
+    const data: any = await res.json()
+    const stopPoints: any[] = data.stopPoints ?? []
+    if (!Array.isArray(stopPoints) || !stopPoints.length) {
+      throw new Error('TfL stop points empty')
+    }
+
+    const names = new Set<string>()
+    for (const k of KNOWN_STATIONS) names.add(k)
+
+    for (const sp of stopPoints) {
+      const st = sp?.stopType as string | undefined
+      if (!st || !PICKER_STOP_TYPES.has(st)) continue
+      const modes: string[] = sp.modes ?? []
+      if (
+        !modes.some(m => PICKER_MODES.has(String(m).toLowerCase()))
+      ) {
+        continue
+      }
+      const raw = sp.commonName
+      if (typeof raw !== 'string' || !raw) continue
+      names.add(normalizePickerStationName(raw))
+    }
+
+    const list = [...names].filter(Boolean).sort((a, b) => a.localeCompare(b, 'en'))
+    // Route-sequence path produced ~430+ stops; incomplete payloads mean a flaky network.
+    if (list.length < 200) {
+      throw new Error(`TfL picker list suspiciously short (${list.length})`)
+    }
+    return list
+  }
+
   /** Get current status for all tube lines */
   async getLineStatuses(): Promise<LineStatus[]> {
     const res = await fetch(

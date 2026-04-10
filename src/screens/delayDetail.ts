@@ -28,20 +28,30 @@ function truncateBody(text: string): string {
 
 export async function renderDelayDetail(
   bridge: EvenAppBridge,
-  line: LineStatus
+  line: LineStatus,
+  showFullDisruptionReason: boolean
 ): Promise<void> {
   const short = LINE_SHORT[line.id] ?? line.name.slice(0, 10)
   const summary = line.statusDescription?.trim() || severityLabel(line.statusSeverity)
 
-  let detail = line.reason?.trim() ?? ''
-  if (!detail) {
-    detail =
+  let detail: string
+  if (showFullDisruptionReason) {
+    let body = line.reason?.trim() ?? ''
+    if (!body) {
+      body =
+        line.statusSeverity >= 10
+          ? 'Good service — there is no disruption message for this line.'
+          : `TfL reports "${line.statusDescription}" but did not include extra wording.`
+    }
+    detail = truncateBody(softWrap(body, WRAP_WIDTH))
+  } else {
+    detail = softWrap(
       line.statusSeverity >= 10
-        ? 'Good service — there is no disruption message for this line.'
-        : `TfL reports "${line.statusDescription}" but did not include extra wording.`
+        ? 'Good service.'
+        : (line.statusDescription?.trim() || severityLabel(line.statusSeverity)),
+      WRAP_WIDTH
+    )
   }
-
-  detail = truncateBody(softWrap(detail, WRAP_WIDTH))
 
   const content =
     `${short} / ${line.name}\n` +
