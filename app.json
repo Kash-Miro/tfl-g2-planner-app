@@ -1,0 +1,10 @@
+{
+  "name": "TfL Underground",
+  "version": "1.0.0",
+  "description": "London Underground live status, favourite stations, and route planner with TfL journey planning.",
+  "author": "Your Name",
+  "entry": "dist/index.html",
+  "icon": "public/icon.png",
+  "permissions": [],
+  "minSdkVersion": "0.0.9"
+}

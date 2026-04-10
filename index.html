@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TfL Underground — G2</title>
+    <style>
+      /* The app runs in the Even Realities WebView — no visible UI here.
+         This page is just the JS runtime container. */
+      body {
+        margin: 0;
+        background: #111;
+        color: #aaa;
+        font-family: monospace;
+        font-size: 12px;
+        padding: 12px;
+      }
+      #status {
+        white-space: pre;
+        border: 1px solid #333;
+        padding: 8px;
+        margin-top: 8px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div>TfL G2 Plugin — running</div>
+    <div id="status">Connecting to glasses...</div>
+    <script type="module" src="/src/main.ts"></script>
+    <script>
+      // Optional: log status to the debug panel during development
+      const status = document.getElementById('status')
+      const origLog = console.log
+      console.log = (...args) => {
+        origLog(...args)
+        if (status) status.textContent = args.map(String).join(' ')
+      }
+    </script>
+  </body>
+</html>

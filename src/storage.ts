@@ -1,0 +1,121 @@
+import { EvenAppBridge } from '@evenrealities/even_hub_sdk'
+
+// ─── Persisted user data ───────────────────────────────────────────────────────
+
+export interface AppSettings {
+  /** Station names the user watches (shown on Favourites screen) */
+  favouriteStations: string[]
+  /** Line IDs the user wants alerts for, e.g. ['central','jubilee'] */
+  watchedLines: string[]
+  /** How often (minutes) to auto-refresh status */
+  refreshMinutes: number
+  /** Show disruption reasons (longer text) */
+  showReasons: boolean
+}
+
+// All known London Underground stations — pre-populated so user can
+// pick without typing. Subset of most-used; full list via TfL search.
+export const KNOWN_STATIONS: string[] = [
+  'Angel', 'Baker Street', 'Bank', 'Barbican', 'Bethnal Green',
+  'Blackfriars', 'Bond Street', 'Borough', 'Brixton', 'Camden Town',
+  'Canada Water', 'Canary Wharf', 'Cannon Street', 'Chancery Lane',
+  'Charing Cross', 'City Thameslink', 'Clapham Common', 'Clapham Junction',
+  'Clapham North', 'Clapham South', 'Covent Garden', 'Elephant & Castle',
+  'Embankment', 'Euston', 'Euston Square', 'Farringdon', 'Finsbury Park',
+  'Gloucester Road', 'Goodge Street', 'Green Park', 'Hammersmith',
+  'High Street Kensington', 'Highbury & Islington', 'Holborn', 'Hyde Park Corner',
+  'Kennington', 'King\'s Cross St. Pancras', 'Knightsbridge', 'Leicester Square',
+  'Liverpool Street', 'London Bridge', 'London City Airport', 'London Fields',
+  'Marylebone', 'Mile End', 'Moorgate', 'Monument', 'Notting Hill Gate',
+  'Old Street', 'Oxford Circus', 'Paddington', 'Piccadilly Circus',
+  'Pimlico', 'Putney Bridge', 'Queensway', 'Shepherd\'s Bush', 'Sloane Square',
+  'South Kensington', 'Southwark', 'St. James\'s Park', 'St. Paul\'s',
+  'Stockwell', 'Stratford', 'Temple', 'Tottenham Court Road',
+  'Tower Hill', 'Vauxhall', 'Victoria', 'Waterloo', 'Westminster',
+]
+
+export { KNOWN_STATIONS as ALL_LINES_DISPLAY }
+
+const ALL_LINES = [
+  'bakerloo', 'central', 'circle', 'district', 'hammersmith-city',
+  'jubilee', 'metropolitan', 'northern', 'piccadilly', 'victoria',
+  'waterloo-city', 'elizabeth', 'dlr', 'overground',
+]
+
+// Settings options cycle (shown in Settings screen)
+export const REFRESH_OPTIONS = [1, 2, 5, 10, 30]
+
+const STORAGE_KEY = 'tfl_settings'
+
+const DEFAULT_SETTINGS: AppSettings = {
+  favouriteStations: ['King\'s Cross St. Pancras', 'Waterloo', 'Liverpool Street'],
+  watchedLines: ['central', 'jubilee', 'victoria'],
+  refreshMinutes: 2,
+  showReasons: false,
+}
+
+export class Storage {
+  private bridge: EvenAppBridge
+  private settings: AppSettings = { ...DEFAULT_SETTINGS }
+
+  constructor(bridge: EvenAppBridge) {
+    this.bridge = bridge
+  }
+
+  async load() {
+    try {
+      const raw = await this.bridge.getLocalStorage(STORAGE_KEY)
+      if (raw) this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) }
+    } catch {
+      // First run — use defaults
+    }
+  }
+
+  private async save() {
+    await this.bridge.setLocalStorage(STORAGE_KEY, JSON.stringify(this.settings))
+  }
+
+  getSettings(): AppSettings {
+    return this.settings
+  }
+
+  getFavouriteStations(): string[] {
+    return this.settings.favouriteStations
+  }
+
+  /** All stations available for route picking (favourites first, then rest) */
+  getAllStations(): string[] {
+    const favSet = new Set(this.settings.favouriteStations)
+    const rest = KNOWN_STATIONS.filter(s => !favSet.has(s))
+    return [...this.settings.favouriteStations, ...rest]
+  }
+
+  async toggleFavouriteStation(name: string) {
+    const idx = this.settings.favouriteStations.indexOf(name)
+    if (idx >= 0) {
+      this.settings.favouriteStations.splice(idx, 1)
+    } else {
+      this.settings.favouriteStations.push(name)
+    }
+    await this.save()
+  }
+
+  async toggleWatchedLine(lineId: string) {
+    const idx = this.settings.watchedLines.indexOf(lineId)
+    if (idx >= 0) this.settings.watchedLines.splice(idx, 1)
+    else this.settings.watchedLines.push(lineId)
+    await this.save()
+  }
+
+  async cycleSettingOption(settingIndex: number) {
+    // Settings screen has 3 options: refresh rate, show reasons, (future: alerts)
+    if (settingIndex === 0) {
+      const i = REFRESH_OPTIONS.indexOf(this.settings.refreshMinutes)
+      const next = REFRESH_OPTIONS[(i + 1) % REFRESH_OPTIONS.length]
+      this.settings.refreshMinutes = next
+    } else if (settingIndex === 1) {
+      this.settings.showReasons = !this.settings.showReasons
+    }
+    await this.save()
+  }
+}
