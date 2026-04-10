@@ -49,7 +49,7 @@ export async function renderDelayDetail(
     '─'.repeat(28) + '\n' +
     detail + '\n' +
     '─'.repeat(28) + '\n' +
-    'Press:Home  DblPress:Favs'
+    'Press:Line status  DblPress:Line status'
 
   const container = new TextContainerProperty({
     xPosition: 0,

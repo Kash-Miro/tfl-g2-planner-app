@@ -47,6 +47,9 @@ export const REFRESH_OPTIONS = [1, 2, 5, 10, 30]
 
 const STORAGE_KEY = 'tfl_settings'
 
+/** Watched lines shown on Favourites “My Lines” (cap matches Favourites screen). */
+export const MAX_WATCHED_LINES = 5
+
 const DEFAULT_SETTINGS: AppSettings = {
   favouriteStations: ['King\'s Cross St. Pancras', 'Waterloo', 'Liverpool Street'],
   watchedLines: ['central', 'jubilee', 'victoria'],
@@ -68,6 +71,10 @@ export class Storage {
       if (raw) this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) }
     } catch {
       // First run — use defaults
+    }
+    if (this.settings.watchedLines.length > MAX_WATCHED_LINES) {
+      this.settings.watchedLines = this.settings.watchedLines.slice(0, MAX_WATCHED_LINES)
+      await this.save()
     }
   }
 
@@ -103,7 +110,9 @@ export class Storage {
   async toggleWatchedLine(lineId: string) {
     const idx = this.settings.watchedLines.indexOf(lineId)
     if (idx >= 0) this.settings.watchedLines.splice(idx, 1)
-    else this.settings.watchedLines.push(lineId)
+    else if (this.settings.watchedLines.length < MAX_WATCHED_LINES) {
+      this.settings.watchedLines.push(lineId)
+    }
     await this.save()
   }
 

@@ -5,7 +5,7 @@ import {
   Text_ItemEvent,
 } from '@evenrealities/even_hub_sdk'
 
-type ListGesture = 'confirm' | 'double' | 'scroll'
+export type ListGesture = 'confirm' | 'double' | 'scroll' | 'longpress'
 
 /** Normalise list row events from the glasses / simulator (camelCase or PB keys, string enums). */
 export function classifyListGesture(
@@ -16,6 +16,12 @@ export function classifyListGesture(
   const le = List_ItemEvent.fromJson(raw)
   const r = raw as Record<string, unknown>
   const typeRaw = le.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+
+  const typeStr = String(typeRaw ?? '')
+    .toUpperCase()
+    .replace(/\s+/g, '_')
+  if (typeStr.includes('LONG')) return 'longpress'
+
   const t = OsEventTypeList.fromJson(typeRaw)
 
   if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) return 'double'

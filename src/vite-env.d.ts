@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_TFL_KEY?: string
+  readonly DEV: boolean
+  readonly PROD: boolean
 }
 
 interface ImportMeta {

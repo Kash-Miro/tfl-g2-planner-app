@@ -1,5 +1,4 @@
 import {
-  CreateStartUpPageContainer,
   EvenAppBridge,
   ListContainerProperty,
   ListItemContainerProperty,
@@ -9,12 +8,18 @@ import {
 import { LineStatus, TflService, severityLabel, LINE_SHORT } from '../tfl'
 import { Storage } from '../storage'
 
-// ─── Home screen: scrollable line list + delay detail on select ───────────────
+// ─── Home: line list + hub-style two-line header (24 / 22 px rows) ─────────────
 
 const HOME_LIST_MAX = 64
-const FAV_ROW = '★ Favourites'
+const ALL_LINES_LABEL = 'All Lines'
 
-let booted = false
+const HEADER_TITLE_H = 24
+const HEADER_DATE_H = 22
+/** Date row starts exactly under the 24px title (no vertical gap, no overlap). */
+const HEADER_DATE_Y = HEADER_TITLE_H
+/** List starts flush below the 22px date row. */
+const LIST_TOP = HEADER_DATE_Y + HEADER_DATE_H
+const CONTAINER_TOTAL = 3
 
 function truncateRow(s: string): string {
   return s.length > HOME_LIST_MAX ? s.slice(0, HOME_LIST_MAX - 1) + '…' : s
@@ -50,29 +55,41 @@ export async function renderHome(
     const rest = statuses.filter(s => !settings.watchedLines.includes(s.id))
     const ordered: LineStatus[] = [...watched, ...rest]
 
-    const listLabels: string[] = [FAV_ROW]
+    const listLabels: string[] = [ALL_LINES_LABEL]
     for (const s of ordered) {
       const name = LINE_SHORT[s.id] ?? s.name.slice(0, 8)
       const label = severityLabel(s.statusSeverity)
-      const hasDetail = s.statusSeverity < 10 || !!(s.reason && s.reason.length > 0)
-      const mark = hasDetail ? '*' : ' '
-      const row = `${mark}${name.padEnd(9, ' ')}${label}`
+      const starred = settings.watchedLines.includes(s.id)
+      const star = starred ? '★' : '☆'
+      const row = `${star} ${name.padEnd(8, ' ')}${label}`
       listLabels.push(truncateRow(row))
     }
 
-    const headerHeight = 56
-
-    const header = new TextContainerProperty({
+    const titleText = new TextContainerProperty({
       xPosition: 0,
       yPosition: 0,
       width: 576,
-      height: headerHeight,
-      borderWidth: 1,
-      borderColor: 8,
-      paddingLength: 6,
+      height: HEADER_TITLE_H,
+      borderWidth: 0,
+      borderColor: 5,
+      paddingLength: 0,
       containerID: 1,
-      containerName: 'home-hdr',
-      content: `TfL Line Status\n${dateStr} ${timeStr}`,
+      containerName: 'home-hdr-title',
+      content: 'TfL Line Status',
+      isEventCapture: 0,
+    })
+
+    const dateText = new TextContainerProperty({
+      xPosition: 0,
+      yPosition: HEADER_DATE_Y,
+      width: 576,
+      height: HEADER_DATE_H,
+      borderWidth: 0,
+      borderColor: 5,
+      paddingLength: 0,
+      containerID: 4,
+      containerName: 'home-hdr-date',
+      content: `${timeStr}  ${dateStr}`,
       isEventCapture: 0,
     })
 
@@ -85,9 +102,9 @@ export async function renderHome(
 
     const list = new ListContainerProperty({
       xPosition: 0,
-      yPosition: headerHeight,
+      yPosition: LIST_TOP,
       width: 576,
-      height: 288 - headerHeight,
+      height: 288 - LIST_TOP,
       borderWidth: 0,
       borderColor: 5,
       paddingLength: 4,
@@ -100,18 +117,13 @@ export async function renderHome(
       isEventCapture: 1,
     })
 
-    const body = {
-      containerTotalNum: 2,
-      textObject: [header],
-      listObject: [list],
-    }
-
-    if (!booted) {
-      await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(body))
-      booted = true
-    } else {
-      await bridge.rebuildPageContainer(new RebuildPageContainer(body))
-    }
+    await bridge.rebuildPageContainer(
+      new RebuildPageContainer({
+        containerTotalNum: CONTAINER_TOTAL,
+        textObject: [titleText, dateText],
+        listObject: [list],
+      })
+    )
 
     return { isError: false, windowStart, orderedLines: ordered }
   } catch {
@@ -119,7 +131,7 @@ export async function renderHome(
       'TfL Status\n\n' +
       'Could not load.\n' +
       'Check your internet\nconnection.\n\n' +
-      'Press:Favs  DblPress:Settings'
+      'Press:Retry  DblPress:Menu'
 
     const container = new TextContainerProperty({
       xPosition: 0,
@@ -135,22 +147,13 @@ export async function renderHome(
       isEventCapture: 1,
     })
 
-    const body = {
-      containerTotalNum: 1,
-      textObject: [container],
-    }
-
-    if (!booted) {
-      await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(body))
-      booted = true
-    } else {
-      await bridge.rebuildPageContainer(new RebuildPageContainer(body))
-    }
+    await bridge.rebuildPageContainer(
+      new RebuildPageContainer({
+        containerTotalNum: 1,
+        textObject: [container],
+      })
+    )
 
     return { isError: true, windowStart: 0, orderedLines: [] }
   }
-}
-
-export function resetBootFlag() {
-  booted = false
 }
