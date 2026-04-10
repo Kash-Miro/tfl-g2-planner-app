@@ -1,4 +1,4 @@
-import { EvenAppBridge, TextContainerProperty } from '@evenrealities/even_hub_sdk'
+import { EvenAppBridge, RebuildPageContainer, TextContainerProperty } from '@evenrealities/even_hub_sdk'
 import { TflService } from '../tfl'
 
 // ─── Route Results screen ─────────────────────────────────────────────────────
@@ -89,5 +89,10 @@ export async function renderRouteResults(
     isEventCapture: 1,
   })
 
-  await bridge.rebuildPageContainer(1, [container])
+  await bridge.rebuildPageContainer(
+    new RebuildPageContainer({
+      containerTotalNum: 1,
+      textObject: [container],
+    })
+  )
 }

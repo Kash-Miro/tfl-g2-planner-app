@@ -1,9 +1,11 @@
 import {
   EvenAppBridge,
   ListContainerProperty,
+  ListItemContainerProperty,
+  RebuildPageContainer,
   TextContainerProperty,
 } from '@evenrealities/even_hub_sdk'
-import { Storage, REFRESH_OPTIONS, KNOWN_STATIONS } from '../storage'
+import { Storage, KNOWN_STATIONS } from '../storage'
 
 // ─── Settings screen ──────────────────────────────────────────────────────────
 //
@@ -42,40 +44,81 @@ export const ALL_LINES_CONFIG = [
   { id: 'overground',       name: 'Overground' },
 ]
 
-export async function renderSettings(
-  bridge: EvenAppBridge,
-  storage: Storage,
-  selectedIdx: number
-): Promise<void> {
+/** Labels for the settings list (same order as in `renderSettings`). */
+export function buildSettingsItems(storage: Storage): string[] {
   const settings = storage.getSettings()
-
-  // Build the settings items list
   const items: string[] = []
 
-  // ① Refresh rate
   items.push(`Refresh: ${settings.refreshMinutes} min  [▶ cycle]`)
-
-  // ② Show disruption reasons
   items.push(`Show reasons: ${settings.showReasons ? 'On ' : 'Off'} [▶ toggle]`)
-
-  // ③ Separator
   items.push('── Watched Lines ──')
 
-  // ④ Line toggles
   for (const line of ALL_LINES_CONFIG) {
     const checked = settings.watchedLines.includes(line.id) ? '✓' : ' '
     items.push(`[${checked}] ${line.name}`)
   }
 
-  // ⑤ Separator
   items.push('── Fav Stations ──')
 
-  // ⑥ Favourite station toggles (first 20)
   for (const station of KNOWN_STATIONS.slice(0, 20)) {
     const checked = settings.favouriteStations.includes(station) ? '★' : '☆'
     const name = station.length > 55 ? station.slice(0, 54) + '…' : station
     items.push(`${checked} ${name}`)
   }
+
+  return items
+}
+
+const LINES_BLOCK_START = 3
+/** First list index of the favourite-stations block (after both separators and line toggles). */
+function favStationsStartIndex(): number {
+  return LINES_BLOCK_START + ALL_LINES_CONFIG.length + 1
+}
+
+function lineBlockEndIndex(): number {
+  return LINES_BLOCK_START + ALL_LINES_CONFIG.length - 1
+}
+
+/** Apply a list selection from the settings screen (`buildSettingsItems` indices). */
+export async function applySettingsListSelection(
+  storage: Storage,
+  globalIdx: number
+): Promise<void> {
+  const items = buildSettingsItems(storage)
+  if (globalIdx < 0 || globalIdx >= items.length) return
+
+  if (globalIdx === 0) {
+    await storage.cycleSettingOption(0)
+    return
+  }
+  if (globalIdx === 1) {
+    await storage.cycleSettingOption(1)
+    return
+  }
+  if (globalIdx === 2) return
+
+  const lineEnd = lineBlockEndIndex()
+  if (globalIdx >= LINES_BLOCK_START && globalIdx <= lineEnd) {
+    const line = ALL_LINES_CONFIG[globalIdx - LINES_BLOCK_START]
+    await storage.toggleWatchedLine(line.id)
+    return
+  }
+
+  if (globalIdx === lineEnd + 1) return
+
+  const favStart = favStationsStartIndex()
+  const j = globalIdx - favStart
+  if (j >= 0 && j < 20) {
+    await storage.toggleFavouriteStation(KNOWN_STATIONS[j])
+  }
+}
+
+export async function renderSettings(
+  bridge: EvenAppBridge,
+  storage: Storage,
+  selectedIdx: number
+): Promise<{ windowStart: number }> {
+  const items = buildSettingsItems(storage)
 
   // Header strip
   const header = new TextContainerProperty({
@@ -108,10 +151,20 @@ export async function renderSettings(
     paddingLength: 4,
     containerID: 2,
     containerName: 'settings-list',
-    dataList: windowItems,
-    selectedIndex: Math.max(0, adjustedSelected),
+    itemContainer: new ListItemContainerProperty({
+      itemCount: windowItems.length,
+      itemName: windowItems,
+    }),
     isEventCapture: 1,
   })
 
-  await bridge.rebuildPageContainer(1, [header, list])
+  await bridge.rebuildPageContainer(
+    new RebuildPageContainer({
+      containerTotalNum: 2,
+      textObject: [header],
+      listObject: [list],
+    })
+  )
+
+  return { windowStart }
 }

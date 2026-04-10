@@ -73,7 +73,9 @@ export function severityLabel(s: number): string {
 export class TflService {
   /** Get current status for all tube lines */
   async getLineStatuses(): Promise<LineStatus[]> {
-    const res = await fetch(apiUrl('/Line/Mode/tube,elizabeth,dlr,overground/Status'))
+    const res = await fetch(
+      apiUrl('/Line/Mode/tube,dlr,overground,elizabeth-line/Status')
+    )
     if (!res.ok) throw new Error(`TfL status ${res.status}`)
     const data: any[] = await res.json()
 

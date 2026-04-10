@@ -1,7 +1,9 @@
 import {
   EvenAppBridge,
-  TextContainerProperty,
   ListContainerProperty,
+  ListItemContainerProperty,
+  RebuildPageContainer,
+  TextContainerProperty,
 } from '@evenrealities/even_hub_sdk'
 import { Storage } from '../storage'
 
@@ -35,7 +37,7 @@ export async function renderRoutePicker(
   direction: 'from' | 'to',
   selectedIdx: number,
   fromStation?: string
-): Promise<void> {
+): Promise<{ windowStart: number }> {
   const stations = storage.getAllStations()
 
   // Header text container (top strip)
@@ -82,10 +84,20 @@ export async function renderRoutePicker(
     paddingLength: 6,
     containerID: 2,
     containerName: 'rp-list',
-    dataList: windowItems,
-    selectedIndex: Math.max(0, adjustedSelected),
+    itemContainer: new ListItemContainerProperty({
+      itemCount: windowItems.length,
+      itemName: windowItems,
+    }),
     isEventCapture: 1,
   })
 
-  await bridge.rebuildPageContainer(1, [headerContainer, listContainer])
+  await bridge.rebuildPageContainer(
+    new RebuildPageContainer({
+      containerTotalNum: 2,
+      textObject: [headerContainer],
+      listObject: [listContainer],
+    })
+  )
+
+  return { windowStart }
 }
