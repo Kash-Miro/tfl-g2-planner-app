@@ -8,7 +8,7 @@ build/
 # Vite cache
 .vite/
 
-# Environment variables
+# Environment variables (never commit secrets)
 .env
 .env.local
 .env.*.local
@@ -28,8 +28,12 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Package files
+# Tooling / coverage
+coverage/
+*.tsbuildinfo
+
+# Packaged Even Hub app bundles
 *.ehpk
 
-# Screenshots / generated images
-*.png
+# Local simulator / dev screenshots at repo root only
+/glasses_*.png
