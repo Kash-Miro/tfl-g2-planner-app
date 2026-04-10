@@ -1,4 +1,9 @@
-import { List_ItemEvent, OsEventTypeList, Text_ItemEvent } from '@evenrealities/even_hub_sdk'
+import {
+  List_ItemEvent,
+  OsEventTypeList,
+  Sys_ItemEvent,
+  Text_ItemEvent,
+} from '@evenrealities/even_hub_sdk'
 
 type ListGesture = 'confirm' | 'double' | 'scroll'
 
@@ -59,15 +64,35 @@ function eventTypeRaw(textRaw: unknown): unknown {
   return te.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
 }
 
+/** Single full-screen text tap handling (matches list gesture rules where possible). */
+export function classifyTextGesture(
+  textRaw: unknown,
+  opts?: { treatForegroundEnterAsSingle?: boolean }
+): 'single' | 'double' | 'ignore' {
+  if (textRaw == null || typeof textRaw !== 'object') return 'ignore'
+  const t = readOsEventType(eventTypeRaw(textRaw))
+  if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) return 'double'
+  if (t === OsEventTypeList.SCROLL_TOP_EVENT || t === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
+    return 'ignore'
+  }
+  if (t === OsEventTypeList.CLICK_EVENT) return 'single'
+  if (t === undefined || t === null) return 'single'
+  if (
+    opts?.treatForegroundEnterAsSingle &&
+    t === OsEventTypeList.FOREGROUND_ENTER_EVENT
+  ) {
+    return 'single'
+  }
+  return 'ignore'
+}
+
 export function textIsDoubleClick(textRaw: unknown): boolean {
-  return readOsEventType(eventTypeRaw(textRaw)) === OsEventTypeList.DOUBLE_CLICK_EVENT
+  return classifyTextGesture(textRaw) === 'double'
 }
 
 export function textIsClick(textRaw: unknown): boolean {
-  const t = readOsEventType(eventTypeRaw(textRaw))
-  if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) return false
-  if (t === OsEventTypeList.CLICK_EVENT) return true
-  return t === undefined || t === null
+  const g = classifyTextGesture(textRaw)
+  return g === 'single'
 }
 
 function readOsEventType(typeRaw: unknown): OsEventTypeList | undefined {
@@ -82,4 +107,23 @@ export function textContainerId(textRaw: unknown): number | undefined {
   if (id == null) return undefined
   const n = typeof id === 'number' ? id : parseInt(String(id), 10)
   return Number.isFinite(n) ? n : undefined
+}
+
+/** Taps sometimes arrive as sysEvent (no textEvent/listEvent) — ignore IMU streams. */
+export function classifySysTap(raw: unknown): 'single' | 'double' | 'ignore' {
+  if (raw == null || typeof raw !== 'object') return 'ignore'
+  const s = Sys_ItemEvent.fromJson(raw)
+  const r = raw as Record<string, unknown>
+  if (s.imuData) return 'ignore'
+  const typeRaw = s.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+  const t = OsEventTypeList.fromJson(typeRaw)
+  if (t === OsEventTypeList.IMU_DATA_REPORT) return 'ignore'
+  if (t === OsEventTypeList.DOUBLE_CLICK_EVENT) return 'double'
+  if (t === OsEventTypeList.SCROLL_TOP_EVENT || t === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
+    return 'ignore'
+  }
+  if (t === OsEventTypeList.CLICK_EVENT) return 'single'
+  if (t === undefined || t === null) return 'single'
+  if (t === OsEventTypeList.FOREGROUND_ENTER_EVENT) return 'single'
+  return 'ignore'
 }

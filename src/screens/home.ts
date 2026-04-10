@@ -72,7 +72,7 @@ export async function renderHome(
       paddingLength: 6,
       containerID: 1,
       containerName: 'home-hdr',
-      content: `TfL ${timeStr} & ${dateStr}\nLine Status`,
+      content: `TfL Line Status\n${dateStr} ${timeStr}`,
       isEventCapture: 0,
     })
 

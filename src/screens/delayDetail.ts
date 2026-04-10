@@ -31,7 +31,7 @@ export async function renderDelayDetail(
   line: LineStatus
 ): Promise<void> {
   const short = LINE_SHORT[line.id] ?? line.name.slice(0, 10)
-  const label = severityLabel(line.statusSeverity)
+  const summary = line.statusDescription?.trim() || severityLabel(line.statusSeverity)
 
   let detail = line.reason?.trim() ?? ''
   if (!detail) {
@@ -45,7 +45,7 @@ export async function renderDelayDetail(
 
   const content =
     `${short} / ${line.name}\n` +
-    `${label}  ${line.statusDescription}\n` +
+    `${summary}\n` +
     '─'.repeat(28) + '\n' +
     detail + '\n' +
     '─'.repeat(28) + '\n' +

@@ -1,4 +1,8 @@
-import { waitForEvenAppBridge, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
+import {
+  evenHubEventFromJson,
+  waitForEvenAppBridge,
+  type EvenHubEvent,
+} from '@evenrealities/even_hub_sdk'
 import { LineStatus, TflService } from './tfl'
 import { Storage } from './storage'
 import { renderHome } from './screens/home'
@@ -9,6 +13,8 @@ import { renderRoutePicker } from './screens/routePicker'
 import { renderRouteResults } from './screens/routeResults'
 import {
   classifyListGesture,
+  classifySysTap,
+  classifyTextGesture,
   listRowContainerId,
   listSelectedIndex,
   textContainerId,
@@ -25,17 +31,76 @@ type Screen =
   | 'routeTo'
   | 'routeResults'
 
+function mergeEvenHubEvent(incoming: EvenHubEvent): EvenHubEvent {
+  try {
+    const parsed = evenHubEventFromJson(incoming as Record<string, unknown>)
+    return {
+      listEvent: incoming.listEvent ?? parsed.listEvent,
+      textEvent: incoming.textEvent ?? parsed.textEvent,
+      sysEvent: incoming.sysEvent ?? parsed.sysEvent,
+      audioEvent: incoming.audioEvent ?? parsed.audioEvent,
+      jsonData: incoming.jsonData ?? parsed.jsonData,
+    }
+  } catch {
+    return incoming
+  }
+}
+
+function extractTextPayload(event: EvenHubEvent): unknown {
+  if (event.textEvent) return event.textEvent
+  const jd = event.jsonData
+  if (jd && typeof jd === 'object') {
+    const o = jd as Record<string, unknown>
+    const nested = o.textEvent
+    if (nested && typeof nested === 'object') return nested
+    const hasListIndex =
+      'currentSelectItemIndex' in o ||
+      'CurrentSelect_ItemIndex' in o ||
+      (typeof o.currentSelectItemIndex === 'number' &&
+        !Number.isNaN(o.currentSelectItemIndex)) ||
+      (typeof o.CurrentSelect_ItemIndex === 'number' &&
+        !Number.isNaN(o.CurrentSelect_ItemIndex as number))
+    if (hasListIndex) return undefined
+    if (
+      'eventType' in o ||
+      'Event_Type' in o ||
+      'containerID' in o ||
+      'Container_ID' in o ||
+      'containerName' in o ||
+      'Container_Name' in o
+    ) {
+      return o
+    }
+  }
+  return undefined
+}
+
+function extractSysPayload(event: EvenHubEvent): unknown {
+  if (event.sysEvent) return event.sysEvent
+  const jd = event.jsonData
+  if (jd && typeof jd === 'object') {
+    const o = jd as Record<string, unknown>
+    const nested = o.sysEvent
+    if (nested && typeof nested === 'object') return nested
+  }
+  return undefined
+}
+
 function extractListPayload(event: EvenHubEvent): unknown {
   if (event.listEvent) return event.listEvent
   const jd = event.jsonData
   if (jd && typeof jd === 'object') {
     const o = jd as Record<string, unknown>
     if (o.listEvent) return o.listEvent
-    if (
-      'Container_ID' in o ||
-      'containerID' in o ||
+    // Text taps also carry containerID; require list selection fields so we do not swallow text as “list”.
+    const hasListIndex =
       'CurrentSelect_ItemIndex' in o ||
-      'currentSelectItemIndex' in o
+      'currentSelectItemIndex' in o ||
+      typeof o.currentSelectItemIndex === 'number' ||
+      typeof o.CurrentSelect_ItemIndex === 'number'
+    if (
+      hasListIndex &&
+      ('Container_ID' in o || 'containerID' in o)
     ) {
       return o
     }
@@ -141,39 +206,70 @@ async function init() {
     await renderRouteResults(bridge, tfl, fromStation, toStation, routeMode)
   }
 
-  bridge.onEvenHubEvent(event => {
+  bridge.onEvenHubEvent(incoming => {
     void (async () => {
       try {
-        if (event.textEvent) {
-          const te = event.textEvent
-          const id = textContainerId(te)
+        const event = mergeEvenHubEvent(incoming)
+        const textRaw = extractTextPayload(event)
+        if (textRaw != null && typeof textRaw === 'object') {
+          const id = textContainerId(textRaw)
 
-          if (screen === 'home' && homeIsError && id === 1) {
-            if (textIsDoubleClick(te)) await enterSettings()
-            else if (textIsClick(te)) await enterFavourites()
+          if (screen === 'home' && homeIsError && (id === 1 || id === undefined)) {
+            if (textIsDoubleClick(textRaw)) await enterSettings()
+            else if (textIsClick(textRaw)) await enterFavourites()
             return
           }
 
-          if (screen === 'delayDetail' && id === 1) {
-            if (textIsDoubleClick(te)) await enterFavourites()
-            else if (textIsClick(te)) await enterHome()
+          // Only one interactive region on this screen — accept any parsed text tap
+          if (screen === 'delayDetail') {
+            const g = classifyTextGesture(textRaw, {
+              treatForegroundEnterAsSingle: true,
+            })
+            if (g === 'double') {
+              await enterFavourites()
+              return
+            }
+            if (g === 'single') {
+              await enterHome()
+              return
+            }
+          }
+
+          if (screen === 'favourites' && (id === 1 || id === undefined)) {
+            const g = classifyTextGesture(textRaw, {
+              treatForegroundEnterAsSingle: true,
+            })
+            if (g === 'double') await enterHome()
+            else if (g === 'single') await enterRouteFrom()
             return
           }
 
-          if (screen === 'favourites' && id === 1) {
-            if (textIsDoubleClick(te)) await enterHome()
-            else if (textIsClick(te)) await enterRouteFrom()
-            return
-          }
-
-          if (screen === 'routeResults' && id === 1) {
-            if (textIsDoubleClick(te)) {
+          if (screen === 'routeResults' && (id === 1 || id === undefined)) {
+            const g = classifyTextGesture(textRaw, {
+              treatForegroundEnterAsSingle: true,
+            })
+            if (g === 'double') {
               routeMode = routeMode === 'quickest' ? 'fewest' : 'quickest'
               await enterRouteResults()
-            } else if (textIsClick(te)) {
+            } else if (g === 'single') {
               await enterFavourites()
             }
             return
+          }
+        }
+
+        if (screen === 'delayDetail') {
+          const sysRaw = extractSysPayload(event)
+          if (sysRaw != null && typeof sysRaw === 'object') {
+            const g = classifySysTap(sysRaw)
+            if (g === 'double') {
+              await enterFavourites()
+              return
+            }
+            if (g === 'single') {
+              await enterHome()
+              return
+            }
           }
         }
 
