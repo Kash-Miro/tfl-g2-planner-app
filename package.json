@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "sim": "evenhub-simulator http://localhost:5173",
-    "pack": "evenhub pack app.json dist -o tfl-g2.ehpk"
+    "generate-icon": "tsx scripts/generate-app-icon.ts",
+    "pack": "npm run generate-icon && evenhub pack app.json dist -o tfl-g2.ehpk"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.9"
@@ -16,6 +17,8 @@
   "devDependencies": {
     "@evenrealities/evenhub-cli": "^0.1.10",
     "@evenrealities/evenhub-simulator": "^0.6.2",
+    "pngjs": "^7.0.0",
+    "tsx": "^4.21.0",
     "typescript": "^5.4.0",
     "vite": "^5.2.0"
   }

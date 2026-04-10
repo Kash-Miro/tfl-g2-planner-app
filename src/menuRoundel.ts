@@ -3,6 +3,7 @@ import {
   ImageRawDataUpdate,
   ImageRawDataUpdateResult,
 } from '@evenrealities/even_hub_sdk'
+import { ROUNDEL } from './roundelSpec'
 
 /** Matches ImageContainerProperty width/height (20–200 × 20–100 per Even docs). */
 export const MENU_ROUNDEL_SIZE = 40
@@ -11,25 +12,26 @@ export const MENU_ROUNDEL_NAME = 'menu-roundel'
 
 /**
  * TfL-style roundel: ring + horizontal bar. Bright greys so 4-bit green readout stays visible.
+ * Geometry matches {@link ROUNDEL} (same as app icon).
  */
 function drawRoundel(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  ctx.fillStyle = '#000000'
+  ctx.fillStyle = ROUNDEL.hex.bg
   ctx.fillRect(0, 0, w, h)
 
   const cx = w / 2
   const cy = h / 2
-  const rOuter = h * 0.34
-  const rInner = h * 0.2
+  const rOuter = h * ROUNDEL.rOuterFactor
+  const rInner = h * ROUNDEL.rInnerFactor
 
-  ctx.fillStyle = '#e8e8e8'
+  ctx.fillStyle = ROUNDEL.hex.ring
   ctx.beginPath()
   ctx.arc(cx, cy, rOuter, 0, Math.PI * 2)
   ctx.arc(cx, cy, rInner, 0, Math.PI * 2, true)
   ctx.fill('evenodd')
 
-  const barH = h * 0.14
+  const barH = h * ROUNDEL.barHFactor
   const barY = (h - barH) / 2
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = ROUNDEL.hex.bar
   ctx.fillRect(0, barY, w, barH)
 }
 
