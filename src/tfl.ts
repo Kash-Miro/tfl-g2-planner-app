@@ -13,6 +13,61 @@ function apiUrl(path: string, params: Record<string, string> = {}): string {
   return url.toString()
 }
 
+/**
+ * Plain names like "Baker Street" yield HTTP 300 (bus stops, roads). Prefer tube stop.
+ */
+function journeyLocationQuery(name: string): string {
+  const t = name.trim()
+  if (!t) return t
+  if (
+    /underground station|dlr station|\brail station|thameslink|overground station|elizabeth line|tram\b/i.test(
+      t
+    )
+  ) {
+    return t
+  }
+  if (/\bairport\b|\bjunction\b|\(london\)| pier$/i.test(t)) return t
+  return `${t} Underground Station`
+}
+
+function pickBestDisambiguationOption(options: any[]): any | undefined {
+  if (!options?.length) return undefined
+  const scored = options.map((o, i) => {
+    const modes: string[] = o.place?.modes ?? []
+    const hasTube = modes.some(m => String(m).toLowerCase() === 'tube')
+    const naptan = String(o.place?.naptanId ?? '')
+    const tubeNaptan = naptan.startsWith('940GZZ') || naptan.startsWith('9400ZZ')
+    const busOnly =
+      modes.length > 0 &&
+      modes.every(m => String(m).toLowerCase() === 'bus')
+    const name = String(o.place?.commonName ?? '')
+    const looksUnderground = /underground station/i.test(name)
+    let score = Number(o.matchQuality ?? 0)
+    if (hasTube) score += 100_000
+    if (tubeNaptan) score += 50_000
+    if (looksUnderground) score += 20_000
+    if (busOnly) score -= 80_000
+    return { o, score, i }
+  })
+  scored.sort((a, b) => b.score - a.score || a.i - b.i)
+  return scored[0].o
+}
+
+/** TfL 300 body: follow one disambiguation uri (tube-favoured). */
+function disambiguationFollowUri(data: any): string | undefined {
+  const fromOpts = data.fromLocationDisambiguation?.disambiguationOptions
+  const toOpts = data.toLocationDisambiguation?.disambiguationOptions
+  if (fromOpts?.length) {
+    const o = pickBestDisambiguationOption(fromOpts)
+    if (o?.uri && typeof o.uri === 'string') return o.uri
+  }
+  if (toOpts?.length) {
+    const o = pickBestDisambiguationOption(toOpts)
+    if (o?.uri && typeof o.uri === 'string') return o.uri
+  }
+  return undefined
+}
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface LineStatus {
@@ -127,12 +182,25 @@ export class TflService {
     if (mode === 'fewest') params.journeyPreference = 'leastchanges'
     else params.journeyPreference = 'leasttime'
 
-    const encodedFrom = encodeURIComponent(from)
-    const encodedTo = encodeURIComponent(to)
+    const qFrom = journeyLocationQuery(from)
+    const qTo = journeyLocationQuery(to)
+    const encodedFrom = encodeURIComponent(qFrom)
+    const encodedTo = encodeURIComponent(qTo)
 
-    const res = await fetch(
+    let res = await fetch(
       apiUrl(`/Journey/JourneyResults/${encodedFrom}/to/${encodedTo}`, params)
     )
+
+    for (let attempt = 0; attempt < 5 && res.status === 300; attempt++) {
+      const dis = await res.json()
+      const rel = disambiguationFollowUri(dis)
+      if (!rel) {
+        throw new Error('TfL journey ambiguous (could not pick a tube stop)')
+      }
+      const path = rel.startsWith('/') ? rel : `/${rel}`
+      res = await fetch(apiUrl(path, {}))
+    }
+
     if (!res.ok) throw new Error(`TfL journey ${res.status}`)
     const data = await res.json()
 

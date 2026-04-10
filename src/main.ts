@@ -11,12 +11,15 @@ import { renderExitConfirm } from './screens/exitConfirm'
 import { renderDelayDetail } from './screens/delayDetail'
 import { renderFavourites } from './screens/favourites'
 import { applySettingsListSelection, renderSettings } from './screens/settings'
-import { renderRoutePicker } from './screens/routePicker'
+import { renderRoutePlanner, type RoutePlannerPhase } from './screens/routePlanner'
 import { renderRouteResults } from './screens/routeResults'
 import {
   classifyListGesture,
   classifySysTap,
   classifyTextGesture,
+  listEventIsScroll,
+  listEventIsScrollBottom,
+  listEventIsScrollTop,
   listRowContainerId,
   listSelectedIndex,
   textContainerId,
@@ -31,8 +34,7 @@ type Screen =
   | 'delayDetail'
   | 'favourites'
   | 'settings'
-  | 'routeFrom'
-  | 'routeTo'
+  | 'routePlanner'
   | 'routeResults'
 
 function mergeEvenHubEvent(incoming: EvenHubEvent): EvenHubEvent {
@@ -131,6 +133,9 @@ async function init() {
   let lastHomeWindow = 0
 
   let settingsSel = 0
+  let routePlannerPhase: RoutePlannerPhase = 'form'
+  /** Highlighted row on Plan Route form list (0 = From, 1 = To). */
+  let routeFormSel = 0
   let routeFromSel = 0
   let routeToSel = 0
   let fromStation = ''
@@ -208,26 +213,39 @@ async function init() {
 
   async function enterRouteFrom() {
     clearHomeRefresh()
-    screen = 'routeFrom'
+    screen = 'routePlanner'
+    routePlannerPhase = 'form'
+    routeFormSel = 0
     routeFromSel = 0
+    routeToSel = 0
     fromStation = ''
     toStation = ''
+    routeMode = 'quickest'
     lastRouteWindow = (
-      await renderRoutePicker(bridge, storage, 'from', routeFromSel)
-    ).windowStart
-  }
-
-  async function enterRouteTo() {
-    screen = 'routeTo'
-    routeToSel = 0
-    lastRouteWindow = (
-      await renderRoutePicker(bridge, storage, 'to', routeToSel, fromStation)
+      await renderRoutePlanner(bridge, storage, 'form', '', '', routeFormSel)
     ).windowStart
   }
 
   async function enterRouteResults() {
     screen = 'routeResults'
     await renderRouteResults(bridge, tfl, fromStation, toStation, routeMode)
+  }
+
+  /** Back from results: same From/To, form UI. */
+  async function reenterRoutePlannerForm() {
+    clearHomeRefresh()
+    screen = 'routePlanner'
+    routePlannerPhase = 'form'
+    lastRouteWindow = (
+      await renderRoutePlanner(
+        bridge,
+        storage,
+        'form',
+        fromStation,
+        toStation,
+        routeFormSel
+      )
+    ).windowStart
   }
 
   bridge.onEvenHubEvent(incoming => {
@@ -284,12 +302,13 @@ async function init() {
               treatForegroundEnterAsSingle: true,
             })
             if (g === 'double') {
-              routeMode = routeMode === 'quickest' ? 'fewest' : 'quickest'
-              await enterRouteResults()
-            } else if (g === 'single') {
-              await enterMenu()
+              await reenterRoutePlannerForm()
+              return
             }
-            return
+            if (g === 'single') {
+              await enterMenu()
+              return
+            }
           }
         }
 
@@ -314,6 +333,28 @@ async function init() {
             const g = classifySysTap(sysRaw)
             if (g === 'double') {
               await enterMenu()
+              return
+            }
+          }
+        }
+
+        if (screen === 'routePlanner') {
+          const sysRaw = extractSysPayload(event)
+          if (sysRaw != null && typeof sysRaw === 'object') {
+            const g = classifySysTap(sysRaw)
+            if (g === 'double') {
+              await enterMenu()
+              return
+            }
+          }
+        }
+
+        if (screen === 'routeResults') {
+          const sysRaw = extractSysPayload(event)
+          if (sysRaw != null && typeof sysRaw === 'object') {
+            const g = classifySysTap(sysRaw)
+            if (g === 'double') {
+              await reenterRoutePlannerForm()
               return
             }
           }
@@ -411,35 +452,161 @@ async function init() {
             return
           }
 
-          if (screen === 'routeFrom') {
-            if (gesture === 'double') {
-              await enterMenu()
+          if (screen === 'routePlanner') {
+            if (routePlannerPhase === 'form') {
+              const formGesture = classifyListGesture(listRaw, {
+                treatForegroundEnterAsConfirm: true,
+              })
+              if (formGesture === 'double') {
+                await enterMenu()
+                return
+              }
+              if (listEventIsScroll(listRaw) || formGesture === 'scroll') {
+                routeFormSel = Math.min(1, Math.max(0, local))
+                return
+              }
+              if (formGesture !== 'confirm') return
+
+              routeFormSel = local
+              if (local === 0) {
+                routePlannerPhase = 'pickFrom'
+                lastRouteWindow = (
+                  await renderRoutePlanner(
+                    bridge,
+                    storage,
+                    'pickFrom',
+                    fromStation,
+                    toStation,
+                    routeFromSel
+                  )
+                ).windowStart
+                return
+              }
+              if (local === 1) {
+                if (!fromStation) {
+                  routePlannerPhase = 'pickFrom'
+                  lastRouteWindow = (
+                    await renderRoutePlanner(
+                      bridge,
+                      storage,
+                      'pickFrom',
+                      fromStation,
+                      toStation,
+                      routeFromSel
+                    )
+                  ).windowStart
+                } else {
+                  routePlannerPhase = 'pickTo'
+                  lastRouteWindow = (
+                    await renderRoutePlanner(
+                      bridge,
+                      storage,
+                      'pickTo',
+                      fromStation,
+                      toStation,
+                      routeToSel
+                    )
+                  ).windowStart
+                }
+                return
+              }
               return
             }
-            if (gesture !== 'confirm') return
-            const stations = storage.getAllStations()
-            const globalIdx = lastRouteWindow + local
-            if (globalIdx < 0 || globalIdx >= stations.length) return
-            fromStation = stations[globalIdx]
-            routeFromSel = globalIdx
-            await enterRouteTo()
-            return
-          }
 
-          if (screen === 'routeTo') {
-            if (gesture === 'double') {
-              screen = 'routeFrom'
+            const stationsPick =
+              routePlannerPhase === 'pickFrom'
+                ? storage.getAllStations()
+                : storage.getAllStations().filter(s => s !== fromStation)
+
+            const windowSize = 20
+
+            // Scroll must not run the “confirm” path; rebuild the virtual window so >20 items work.
+            if (listEventIsScroll(listRaw)) {
+              let globalSel = lastRouteWindow + local
+              const visibleRows = Math.min(
+                windowSize,
+                Math.max(0, stationsPick.length - lastRouteWindow)
+              )
+              const atLastVisible = visibleRows > 0 && local >= visibleRows - 1
+              if (
+                listEventIsScrollBottom(listRaw) &&
+                atLastVisible &&
+                lastRouteWindow + visibleRows < stationsPick.length
+              ) {
+                globalSel = Math.min(
+                  lastRouteWindow + local + 1,
+                  stationsPick.length - 1
+                )
+              } else if (
+                listEventIsScrollTop(listRaw) &&
+                local <= 0 &&
+                lastRouteWindow > 0
+              ) {
+                globalSel = Math.max(lastRouteWindow + local - 1, 0)
+              }
               lastRouteWindow = (
-                await renderRoutePicker(bridge, storage, 'from', routeFromSel)
+                await renderRoutePlanner(
+                  bridge,
+                  storage,
+                  routePlannerPhase,
+                  fromStation,
+                  toStation,
+                  globalSel
+                )
               ).windowStart
               return
             }
-            if (gesture !== 'confirm') return
-            const stations = storage.getAllStations()
+
+            const rpGesture = classifyListGesture(listRaw, {
+              treatForegroundEnterAsConfirm: true,
+            })
+            if (rpGesture === 'double') {
+              await enterMenu()
+              return
+            }
+            if (rpGesture === 'scroll') {
+              const globalSel = Math.min(
+                Math.max(0, lastRouteWindow + local),
+                Math.max(0, stationsPick.length - 1)
+              )
+              lastRouteWindow = (
+                await renderRoutePlanner(
+                  bridge,
+                  storage,
+                  routePlannerPhase,
+                  fromStation,
+                  toStation,
+                  globalSel
+                )
+              ).windowStart
+              return
+            }
+            if (rpGesture !== 'confirm') return
+
             const globalIdx = lastRouteWindow + local
-            if (globalIdx < 0 || globalIdx >= stations.length) return
-            toStation = stations[globalIdx]
+            if (globalIdx < 0 || globalIdx >= stationsPick.length) return
+
+            if (routePlannerPhase === 'pickFrom') {
+              fromStation = stationsPick[globalIdx]
+              routeFromSel = globalIdx
+              routePlannerPhase = 'form'
+              routeFormSel = 1
+              lastRouteWindow = (
+                await renderRoutePlanner(
+                  bridge,
+                  storage,
+                  'form',
+                  fromStation,
+                  toStation,
+                  routeFormSel
+                )
+              ).windowStart
+              return
+            }
+
+            toStation = stationsPick[globalIdx]
             routeToSel = globalIdx
+            routeMode = 'quickest'
             await enterRouteResults()
             return
           }

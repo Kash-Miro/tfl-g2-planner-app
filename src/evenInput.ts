@@ -40,6 +40,62 @@ export function classifyListGesture(
   return 'scroll'
 }
 
+/** Raw list event type (SCROLL / CLICK / …) for gesture handling. */
+export function listEventOsType(raw: unknown): OsEventTypeList | undefined {
+  if (raw == null || typeof raw !== 'object') return undefined
+  const le = List_ItemEvent.fromJson(raw)
+  const r = raw as Record<string, unknown>
+  return OsEventTypeList.fromJson(
+    le.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+  )
+}
+
+/** Hosts sometimes send scroll as string labels; enum parse alone can miss them. */
+export function listEventIsScroll(raw: unknown): boolean {
+  if (raw == null || typeof raw !== 'object') return false
+  const le = List_ItemEvent.fromJson(raw)
+  const r = raw as Record<string, unknown>
+  const typeRaw =
+    le.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+  const t = OsEventTypeList.fromJson(typeRaw)
+  if (
+    t === OsEventTypeList.SCROLL_TOP_EVENT ||
+    t === OsEventTypeList.SCROLL_BOTTOM_EVENT
+  ) {
+    return true
+  }
+  const typeStr = String(typeRaw ?? '')
+    .toUpperCase()
+    .replace(/\s+/g, '_')
+  return typeStr.includes('SCROLL')
+}
+
+export function listEventIsScrollBottom(raw: unknown): boolean {
+  if (raw == null || typeof raw !== 'object') return false
+  const le = List_ItemEvent.fromJson(raw)
+  const r = raw as Record<string, unknown>
+  const typeRaw = le.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+  const t = OsEventTypeList.fromJson(typeRaw)
+  if (t === OsEventTypeList.SCROLL_BOTTOM_EVENT) return true
+  const typeStr = String(typeRaw ?? '')
+    .toUpperCase()
+    .replace(/\s+/g, '_')
+  return typeStr.includes('SCROLL') && typeStr.includes('BOTTOM')
+}
+
+export function listEventIsScrollTop(raw: unknown): boolean {
+  if (raw == null || typeof raw !== 'object') return false
+  const le = List_ItemEvent.fromJson(raw)
+  const r = raw as Record<string, unknown>
+  const typeRaw = le.eventType ?? r.Event_Type ?? r.event_type ?? r.EventType
+  const t = OsEventTypeList.fromJson(typeRaw)
+  if (t === OsEventTypeList.SCROLL_TOP_EVENT) return true
+  const typeStr = String(typeRaw ?? '')
+    .toUpperCase()
+    .replace(/\s+/g, '_')
+  return typeStr.includes('SCROLL') && typeStr.includes('TOP')
+}
+
 export function listRowContainerId(raw: unknown): number | undefined {
   if (raw == null || typeof raw !== 'object') return undefined
   const le = List_ItemEvent.fromJson(raw)
